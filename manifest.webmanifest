@@ -1,0 +1,13 @@
+{
+  "name": "داویا مارکت | DAVIYA MARKET",
+  "short_name": "داویا مارکت",
+  "description": "سامانه صندوق فروشگاهی و مدیریت موجودی نسخه 0.1 (MVP)",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "fa",
+  "background_color": "#0f1f38",
+  "theme_color": "#0f1f38",
+  "icons": []
+}

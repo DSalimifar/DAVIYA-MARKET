@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1f38" />
+  <meta name="description" content="داویا مارکت (DAVIYA MARKET) — سامانه صندوق فروشگاهی و مدیریت موجودی نسخه 0.1" />
+  <title>داویا مارکت | DAVIYA MARKET — نسخه 0.1</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand-box">
+      <div class="brand-badge" aria-hidden="true">DM</div>
+      <div>
+        <h1 class="brand-title">داویا مارکت <span class="brand-en">DAVIYA MARKET</span></h1>
+        <p class="brand-subtitle">صندوق فروشگاهی و مدیریت موجودی — نسخه 0.1 (MVP)</p>
+      </div>
+    </div>
+    <div class="header-status">
+      <span id="network-status" class="status-pill status-offline">بررسی اتصال...</span>
+      <span class="version-tag">v0.1</span>
+    </div>
+  </header>
+
+  <nav class="nav-tabs" role="tablist" aria-label="بخش‌های برنامه">
+    <button type="button" class="nav-btn active" data-view="pos-view" role="tab" aria-selected="true">
+      صندوق فروش (POS)
+    </button>
+    <button type="button" class="nav-btn" data-view="products-view" role="tab" aria-selected="false">
+      کالاها و موجودی
+    </button>
+    <button type="button" class="nav-btn" data-view="sales-view" role="tab" aria-selected="false">
+      فاکتورهای فروش
+    </button>
+    <button type="button" class="nav-btn" data-view="product-form-view" role="tab" aria-selected="false">
+      ثبت و ویرایش کالا
+    </button>
+    <button type="button" class="nav-btn" data-view="backup-view" role="tab" aria-selected="false">
+      پشتیبان‌گیری و بازیابی
+    </button>
+  </nav>
+
+  <main class="app-main">
+    <!-- 1. صندوق فروش (POS) -->
+    <section id="pos-view" class="view-section active" aria-labelledby="pos-heading">
+      <div class="pos-layout">
+        <div class="panel pos-catalog">
+          <div class="panel-header">
+            <h2 id="pos-heading">جست‌وجو و انتخاب کالا</h2>
+            <span id="pos-product-count" class="muted-text">۰ کالا</span>
+          </div>
+          <div class="form-group">
+            <label for="pos-search-input">جست‌وجو بر اساس نام کالا یا بارکد</label>
+            <input
+              type="search"
+              id="pos-search-input"
+              placeholder="مثال: برنج، شیر، یا بارکد عددی را وارد کنید..."
+              autocomplete="off"
+            />
+          </div>
+          <div id="pos-results" class="results-grid" role="region" aria-label="نتایج جست‌وجوی کالا"></div>
+        </div>
+
+        <div class="panel pos-cart">
+          <div class="panel-header">
+            <h2>سبد خرید جاری</h2>
+            <button type="button" id="clear-cart-btn" class="btn btn-ghost btn-sm">خالی کردن سبد</button>
+          </div>
+
+          <div id="cart-items-container" class="cart-list">
+            <p class="empty-state">سبد خرید خالی است. کالایی را از لیست جست‌وجو اضافه کنید.</p>
+          </div>
+
+          <div class="cart-summary">
+            <div class="summary-row">
+              <span>تعداد اقلام:</span>
+              <strong id="cart-item-count">۰</strong>
+            </div>
+            <div class="summary-row total-row">
+              <span>جمع کل فاکتور (تومان):</span>
+              <strong id="cart-total-amount">۰ تومان</strong>
+            </div>
+
+            <div class="form-group">
+              <label for="customer-name-input">نام خریدار / مشتری (اختیاری)</label>
+              <input type="text" id="customer-name-input" placeholder="مشتری نقدی" />
+            </div>
+
+            <div class="form-group">
+              <label for="payment-method-select">روش پرداخت</label>
+              <select id="payment-method-select">
+                <option value="cash">نقدی</option>
+                <option value="pos">کارت‌خوان (POS)</option>
+                <option value="credit">نسیه</option>
+                <option value="voucher_disabled" disabled>کالابرگ (غیرفعال — نیازمند اتصال رسمی)</option>
+              </select>
+              <small class="field-hint">
+                قابلیت کالابرگ تا زمان اتصال رسمی و اخذ مجوز پذیرندگی غیرفعال است.
+              </small>
+            </div>
+
+            <button type="button" id="checkout-btn" class="btn btn-gold btn-block" disabled>
+              ثبت نهایی فاکتور و کسر موجودی
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. کالاها و موجودی -->
+    <section id="products-view" class="view-section" aria-labelledby="products-heading">
+      <div class="panel">
+        <div class="panel-header">
+          <h2 id="products-heading">فهرست کالاها و وضعیت موجودی</h2>
+          <div class="header-actions">
+            <input
+              type="search"
+              id="products-filter-input"
+              class="compact-input"
+              placeholder="فیلتر نام یا بارکد..."
+            />
+            <button type="button" id="go-add-product-btn" class="btn btn-gold btn-sm">+ ثبت کالای جدید</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>بارکد</th>
+                <th>نام کالا</th>
+                <th>واحد</th>
+                <th>قیمت واحد (تومان)</th>
+                <th>موجودی فعلی</th>
+                <th>حد هشدار</th>
+                <th>وضعیت</th>
+                <th>عملیات</th>
+              </tr>
+            </thead>
+            <tbody id="products-table-body">
+              <tr>
+                <td colspan="8" class="empty-state">هنوز کالایی ثبت نشده است.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. فاکتورهای فروش -->
+    <section id="sales-view" class="view-section" aria-labelledby="sales-heading">
+      <div class="panel">
+        <div class="panel-header">
+          <h2 id="sales-heading">سوابق فاکتورهای فروش</h2>
+          <span id="sales-total-summary" class="muted-text">مجموع فروش: ۰ تومان</span>
+        </div>
+        <div id="sales-list-container" class="sales-list">
+          <p class="empty-state">هیچ فاکتور فروشی ثبت نشده است.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. فرم ثبت و ویرایش کالا -->
+    <section id="product-form-view" class="view-section" aria-labelledby="product-form-heading">
+      <div class="panel form-panel">
+        <div class="panel-header">
+          <h2 id="product-form-heading">ثبت کالای جدید</h2>
+          <button type="button" id="reset-product-form-btn" class="btn btn-ghost btn-sm">فرم جدید</button>
+        </div>
+        <form id="product-form" novalidate>
+          <input type="hidden" id="product-id-input" />
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="product-barcode-input">بارکد کالا *</label>
+              <input
+                type="text"
+                id="product-barcode-input"
+                required
+                placeholder="مثال: 6260123456789"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="product-name-input">نام کالا *</label>
+              <input
+                type="text"
+                id="product-name-input"
+                required
+                placeholder="مثال: برنج هاشمی ۱۰ کیلویی"
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="product-unit-input">واحد شمارش</label>
+              <input type="text" id="product-unit-input" value="عدد" placeholder="عدد / بسته / کیلوگرم" />
+            </div>
+
+            <div class="form-group">
+              <label for="product-price-input">قیمت فروش واحد (تومان) *</label>
+              <input
+                type="number"
+                id="product-price-input"
+                min="0"
+                step="1"
+                required
+                placeholder="مثال: 1450000"
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="product-stock-input">موجودی اولیه / فعلی *</label>
+              <input
+                type="number"
+                id="product-stock-input"
+                min="0"
+                step="1"
+                required
+                placeholder="مثال: 20"
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="product-min-stock-input">حد هشدار کمبود موجودی</label>
+              <input
+                type="number"
+                id="product-min-stock-input"
+                min="0"
+                step="1"
+                value="5"
+              />
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="save-product-btn" class="btn btn-gold">ذخیره کالا</button>
+            <button type="button" id="cancel-edit-btn" class="btn btn-outline">بازگشت به لیست کالاها</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 5. بخش پشتیبان‌گیری و بازیابی -->
+    <section id="backup-view" class="view-section" aria-labelledby="backup-heading">
+      <div class="backup-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 id="backup-heading">تهیه نسخه پشتیبان (JSON)</h2>
+          </div>
+          <p class="body-copy">
+            تمامی کالاها و فاکتورهای ثبت‌شده در حافظه محلی مرورگر (IndexedDB) را به‌صورت یک فایل JSON ذخیره کنید.
+          </p>
+          <button type="button" id="download-backup-btn" class="btn btn-gold">
+            دانلود فایل پشتیبان JSON
+          </button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>بازیابی اطلاعات از فایل پشتیبان</h2>
+          </div>
+          <p class="body-copy warning-copy">
+            توجه: بازیابی فایل پشتیبان، کالاها و فاکتورهای فعلی داخل مرورگر را با محتوای فایل جایگزین می‌کند.
+          </p>
+          <div class="form-group">
+            <label for="restore-file-input">انتخاب فایل پشتیبان (.json)</label>
+            <input type="file" id="restore-file-input" accept="application/json,.json" />
+          </div>
+          <button type="button" id="restore-backup-btn" class="btn btn-outline">
+            اجرای بازیابی اطلاعات
+          </button>
+        </div>
+      </div>
+
+      <div class="panel disclaimer-panel">
+        <h3>وضعیت قابلیت‌ها در نسخه 0.1 (MVP)</h3>
+        <ul class="status-notes">
+          <li><strong>کالابرگ:</strong> تا زمان اتصال رسمی، اخذ مجوز پذیرندگی و محیط تست معتبر، غیرفعال است.</li>
+          <li><strong>حسابداری:</strong> نسخه 0.1 صرفاً ثبت فروش و مدیریت موجودی محلی است؛ حسابداری دوبل کامل (دفتر کل، معین، تراز آزمایشی و خزانه‌داری) در فازهای بعدی پیاده‌سازی می‌شود.</li>
+          <li><strong>تفکیک پروژه:</strong> این سامانه مستقل از DAVIYA ACCOUNT است و مخصوص عملیات صندوق و فروشگاهی داویا مارکت طراحی شده است.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- پنجره چاپ رسید فروش -->
+  <div id="receipt-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="receipt-modal-title">
+    <div class="modal-backdrop" id="receipt-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="receipt-modal-title">رسید فروش داویا مارکت</h2>
+        <button type="button" id="close-receipt-btn" class="btn btn-ghost btn-sm" aria-label="بستن">✕</button>
+      </div>
+      <div id="receipt-content" class="receipt-paper"></div>
+      <div class="modal-footer">
+        <button type="button" id="print-receipt-btn" class="btn btn-gold">چاپ رسید</button>
+        <button type="button" id="close-receipt-footer-btn" class="btn btn-outline">بستن</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- اعلان Toast -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
