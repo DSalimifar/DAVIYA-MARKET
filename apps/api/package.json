@@ -1,1 +1,23 @@
-
+{
+"name": "@daviya/api",
+"version": "1.0.0-alpha.1",
+"private": true,
+"scripts": {
+"build": "tsc -p tsconfig.json",
+"typecheck": "tsc --noEmit -p tsconfig.json",
+"lint": "eslint "src//*.ts"",
+"test": "vitest run"
+},
+"dependencies": {
+"@nestjs/common": "^11.0.0",
+"@nestjs/core": "^11.0.0",
+"@prisma/client": "^6.0.0",
+"reflect-metadata": "^0.2.2",
+"rxjs": "^7.8.1"
+},
+"devDependencies": {
+"@types/node": "^22.0.0",
+"typescript": "^5.7.0",
+"vitest": "^3.0.0"
+}
+}
