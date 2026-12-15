@@ -1,1 +1,23 @@
-
+{
+"name": "daviya-market",
+"version": "1.0.0-alpha.1",
+"private": true,
+"description": "DAVIYA MARKET — سامانه جامع فروشگاهی و حسابداری دوطرفه",
+"scripts": {
+"dev": "pnpm -r --parallel dev",
+"build": "pnpm -r build",
+"lint": "pnpm -r lint",
+"typecheck": "pnpm -r typecheck",
+"test": "pnpm -r test",
+"db:generate": "prisma generate --schema=database/prisma/schema.prisma",
+"db:migrate": "prisma migrate dev --schema=database/prisma/schema.prisma"
+},
+"engines": {
+"node": ">=22.0.0",
+"pnpm": ">=10.0.0"
+},
+"devDependencies": {
+"prisma": "^6.0.0",
+"typescript": "^5.7.0"
+}
+}
