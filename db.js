@@ -35,14 +35,6 @@ const DaviyaDB = (() => {
     });
   }
 
-  function transactionDone(tx, fallbackMessage) {
-    return new Promise((resolve, reject) => {
-      tx.oncomplete = () => resolve(true);
-      tx.onabort = () => reject(tx.error || new Error(fallbackMessage));
-      tx.onerror = () => reject(tx.error || new Error(fallbackMessage));
-    });
-  }
-
   async function all(storeName) {
     if (!STORES.includes(storeName)) throw new Error("مخزن داده نامعتبر است.");
     const db = await open();
@@ -112,101 +104,70 @@ const DaviyaDB = (() => {
     if (!saleRecord || !saleRecord.id || !Array.isArray(saleRecord.items) || !saleRecord.items.length) {
       throw new Error("اطلاعات فاکتور برای ثبت معتبر نیست.");
     }
+
+    const totalsByProduct = new Map();
+    for (const item of saleRecord.items) {
+      const qty = Number(item.qty);
+      if (!item.productId || !Number.isFinite(qty) || qty <= 0) {
+        throw new Error("تعداد یا شناسه یکی از کالاهای فاکتور نامعتبر است.");
+      }
+      totalsByProduct.set(item.productId, (totalsByProduct.get(item.productId) || 0) + qty);
+    }
+
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["products", "sales"], "readwrite");
-      const products = tx.objectStore("products");
-      const sales = tx.objectStore("sales");
-      const updated = new Map();
+      const productsStore = tx.objectStore("products");
+      const salesStore = tx.objectStore("sales");
+      const updatedProducts = [];
       let failure = null;
 
-      for (const item of saleRecord.items) {
-        const qty = Number(item.qty);
-        if (!item.productId || !Number.isFinite(qty) || qty <= 0) {
-          failure = new Error("تعداد یا شناسه یکی از کالاهای فاکتور نامعتبر است.");
-          tx.abort();
-          break;
-        }
-        if (updated.has(item.productId)) {
-          const previous = updated.get(item.productId);
-          previous.stock = Number(previous.stock) - qty;
-          if (previous.stock < 0) {
-            failure = new Error(`موجودی کالای «${item.name || ""}» کافی نیست.`);
-            tx.abort();
-            break;
-          }
-          updated.set(item.productId, previous);
-          continue;
-        }
-        const req = products.get(item.productId);
+      const abortTx = (err) => {
+        if (!failure) failure = err;
+        try { tx.abort(); } catch (_) {}
+      };
+
+      const productIds = Array.from(totalsByProduct.keys());
+      const fetchedProducts = new Map();
+      let pendingReads = productIds.length;
+
+      for (const id of productIds) {
+        const req = productsStore.get(id);
         req.onsuccess = () => {
+          if (failure) return;
           const product = req.result;
           if (!product) {
-            failure = new Error(`کالای «${item.name || ""}» دیگر وجود ندارد.`);
-            try { tx.abort(); } catch (_) {}
+            abortTx(new Error("یکی از کالاهای فاکتور در پایگاه داده پیدا نشد."));
             return;
           }
-          const nextStock = Number(product.stock) - qty;
-          if (!Number.isFinite(nextStock) || nextStock < 0) {
-            failure = new Error(`موجودی کالای «${product.name || item.name || ""}» کافی نیست.`);
-            try { tx.abort(); } catch (_) {}
-            return;
+          fetchedProducts.set(id, product);
+          pendingReads -= 1;
+
+          if (pendingReads === 0) {
+            const nowIso = new Date().toISOString();
+            for (const [prodId, totalQty] of totalsByProduct.entries()) {
+              const prod = fetchedProducts.get(prodId);
+              const currentStock = Number(prod.stock);
+              if (!Number.isFinite(currentStock) || currentStock < totalQty) {
+                abortTx(new Error(`موجودی کالای «${prod.name}» کافی نیست.`));
+                return;
+              }
+              prod.stock = currentStock - totalQty;
+              prod.updatedAt = nowIso;
+              productsStore.put(prod);
+              updatedProducts.push(prod);
+            }
+            salesStore.add(saleRecord);
           }
-          product.stock = nextStock;
-          product.updatedAt = new Date().toISOString();
-          updated.set(item.productId, product);
-          // Repeated product IDs are uncommon; aggregate them before transaction completion below.
         };
         req.onerror = () => {
-          failure = req.error || new Error("خطا در بررسی موجودی کالا.");
-          try { tx.abort(); } catch (_) {}
+          abortTx(req.error || new Error("خطا در خواندن موجودی کالا."));
         };
       }
 
-      tx.oncomplete = () => {
-        resolve({ sale: saleRecord, updatedProducts: Array.from(updated.values()) });
-      };
+      tx.oncomplete = () => resolve({ sale: saleRecord, updatedProducts });
       tx.onerror = () => reject(failure || tx.error || new Error("ثبت فاکتور ناموفق بود."));
       tx.onabort = () => reject(failure || tx.error || new Error("ثبت فاکتور لغو شد."));
-      // Queue writes only after all reads have completed, using a second read pass.
-      // The transaction remains active while IndexedDB request callbacks enqueue work.
-      const readIds = [...new Set(saleRecord.items.map((x) => x.productId))];
-      const records = new Map();
-      let pending = readIds.length;
-      for (const id of readIds) {
-        const req = products.get(id);
-        req.onsuccess = () => {
-          const p = req.result;
-          if (!p) {
-            failure = new Error("یکی از کالاهای فاکتور در پایگاه داده پیدا نشد.");
-            try { tx.abort(); } catch (_) {}
-            return;
-          }
-          records.set(id, p);
-          pending -= 1;
-          if (pending === 0) {
-            const totals = new Map();
-            saleRecord.items.forEach((item) => totals.set(item.productId, (totals.get(item.productId) || 0) + Number(item.qty)));
-            for (const [id, qty] of totals) {
-              const product = records.get(id);
-              const stock = Number(product.stock);
-              if (!Number.isFinite(stock) || stock < qty) {
-                failure = new Error(`موجودی کالای «${product.name}» کافی نیست.`);
-                try { tx.abort(); } catch (_) {}
-                return;
-              }
-              product.stock = stock - qty;
-              product.updatedAt = new Date().toISOString();
-              products.put(product);
-            }
-            sales.add(saleRecord);
-          }
-        };
-        req.onerror = () => {
-          failure = req.error || new Error("خطا در خواندن موجودی کالا.");
-          try { tx.abort(); } catch (_) {}
-        };
-      }
     });
   }
 

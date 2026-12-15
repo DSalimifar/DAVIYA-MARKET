@@ -1,6 +1,6 @@
 /**
  * DAVIYA MARKET - POS & Inventory Logic (v0.1)
- * Hardened local MVP: atomic checkout/restore and duplicate-submit protection.
+ * Hardened local MVP: atomic checkout/restore, barcode scanner Enter support, and duplicate-submit protection.
  */
 const DaviyaApp = (() => {
   const state = { products: [], sales: [], cart: [], activeView: "pos-view", checkoutInProgress: false, restoreInProgress: false };
@@ -44,11 +44,14 @@ const DaviyaApp = (() => {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
   }
+  function getFilteredPosProducts() {
+    const query = ($("pos-search-input")?.value || "").trim().toLowerCase();
+    return state.products.filter((p) => !query || String(p.name || "").toLowerCase().includes(query) || String(p.barcode || "").toLowerCase().includes(query));
+  }
   function renderResults() {
     const container = $("pos-results"), countEl = $("pos-product-count");
     if (!container) return;
-    const query = ($("pos-search-input")?.value || "").trim().toLowerCase();
-    const filtered = state.products.filter((p) => !query || String(p.name || "").toLowerCase().includes(query) || String(p.barcode || "").toLowerCase().includes(query));
+    const filtered = getFilteredPosProducts();
     if (countEl) countEl.textContent = `${formatNumber(filtered.length)} کالا`;
     if (!filtered.length) {
       container.innerHTML = '<p class="empty-state">کالایی مطابق جست‌وجو یافت نشد. از تب «ثبت و ویرایش کالا» کالا اضافه کنید.</p>';
@@ -59,6 +62,27 @@ const DaviyaApp = (() => {
       return `<article class="product-card"><div><h3 class="product-card-title">${escapeHtml(p.name)}</h3><div class="product-card-meta">بارکد: ${escapeHtml(p.barcode)}</div><div class="product-card-meta">موجودی: ${formatNumber(stock)} ${escapeHtml(p.unit || "عدد")}</div></div><div><div class="product-card-price">${formatToman(p.price)}</div><button type="button" class="btn btn-gold btn-sm btn-block" style="margin-top:8px" data-add-barcode="${escapeHtml(p.barcode)}" ${stock <= 0 ? "disabled" : ""}>${stock <= 0 ? "ناموجود" : "افزودن به سبد"}</button></div></article>`;
     }).join("");
     container.querySelectorAll("[data-add-barcode]").forEach((btn) => btn.addEventListener("click", () => addToCart(btn.dataset.addBarcode, 1)));
+  }
+  function handlePosSearchEnter(event) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const input = $("pos-search-input");
+    const rawQuery = (input?.value || "").trim();
+    if (!rawQuery) return;
+    const lower = rawQuery.toLowerCase();
+    const exactBarcode = state.products.find((p) => String(p.barcode || "").trim().toLowerCase() === lower);
+    if (exactBarcode) {
+      addToCart(exactBarcode.barcode, 1);
+      input.value = "";
+      renderResults();
+      return;
+    }
+    const filtered = getFilteredPosProducts();
+    if (filtered.length === 1) {
+      addToCart(filtered[0].barcode, 1);
+      input.value = "";
+      renderResults();
+    }
   }
   function addToCart(barcodeOrId, qty = 1) {
     if (state.checkoutInProgress) return;
@@ -199,10 +223,11 @@ const DaviyaApp = (() => {
   async function restoreBackup(fileOrText) {
     if (state.restoreInProgress) throw new Error("بازیابی دیگری در حال اجراست.");
     let raw = "";
+    const fileInput = $("restore-file-input");
     if (typeof fileOrText === "string") raw = fileOrText;
     else if (fileOrText && typeof fileOrText.text === "function") raw = await fileOrText.text();
     else {
-      const file = $("restore-file-input")?.files?.[0];
+      const file = fileInput?.files?.[0];
       if (!file) { toast("لطفاً ابتدا یک فایل پشتیبان JSON انتخاب کنید.", "error"); return; }
       if (file.size > 20 * 1024 * 1024) throw new Error("حجم فایل پشتیبان بیش از ۲۰ مگابایت است.");
       raw = await file.text();
@@ -219,7 +244,9 @@ const DaviyaApp = (() => {
       if (!Number.isFinite(Number(p.stock)) || Number(p.stock) < 0 || !Number.isFinite(Number(p.price)) || Number(p.price) < 0) throw new Error(`موجودی یا قیمت کالای «${p.name}» نامعتبر است.`);
     }
     for (const s of parsed.sales) {
-      if (!Array.isArray(s.items) || !Number.isFinite(Number(s.totalAmount)) || Number(s.totalAmount) < 0) throw new Error("ساختار یکی از فاکتورهای فایل پشتیبان نامعتبر است.");
+      if (!Array.isArray(s.items) || !Number.isFinite(Number(s.totalAmount)) || Number(s.totalAmount) < 0 || !s.invoiceNumber || !s.createdAt) {
+        throw new Error("ساختار یکی از فاکتورهای فایل پشتیبان نامعتبر است.");
+      }
     }
     state.restoreInProgress = true;
     try {
@@ -229,12 +256,15 @@ const DaviyaApp = (() => {
         meta: [{ id: "last_restore", restoredAt: new Date().toISOString(), sourceVersion: String(parsed.version || "unknown") }]
       });
       state.products = await DaviyaDB.all("products"); state.sales = await DaviyaDB.all("sales"); state.cart = [];
+      if (fileInput) fileInput.value = "";
       renderProducts(); renderSales(); renderResults(); renderCart(); toast("اطلاعات پشتیبان با موفقیت بازیابی شد.", "success");
     } finally { state.restoreInProgress = false; }
   }
   function bindEvents() {
     document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-    $("pos-search-input")?.addEventListener("input", renderResults); $("clear-cart-btn")?.addEventListener("click", clearCart); $("checkout-btn")?.addEventListener("click", checkout);
+    $("pos-search-input")?.addEventListener("input", renderResults);
+    $("pos-search-input")?.addEventListener("keydown", handlePosSearchEnter);
+    $("clear-cart-btn")?.addEventListener("click", clearCart); $("checkout-btn")?.addEventListener("click", checkout);
     $("products-filter-input")?.addEventListener("input", renderProducts);
     $("go-add-product-btn")?.addEventListener("click", () => { resetProductForm(); showView("product-form-view"); });
     $("product-form")?.addEventListener("submit", saveProduct); $("reset-product-form-btn")?.addEventListener("click", resetProductForm);
