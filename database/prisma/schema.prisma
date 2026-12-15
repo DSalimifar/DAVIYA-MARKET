@@ -1,1 +1,377 @@
-
+generator client {
+provider = "prisma-client-js"
+}
+​datasource db {
+provider = "postgresql"
+url      = env("DATABASE_URL")
+}
+​// ==========================================
+// 1. Tenancy & Access Control
+// ==========================================
+​model Tenant {
+id           String   @id @default(uuid())
+legalName    String   @map("legal_name")
+displayName  String   @map("display_name")
+status       String   @default("ACTIVE")
+timezone     String   @default("Asia/Tehran")
+baseCurrency String   @default("IRR") @map("base_currency")
+createdAt    DateTime @default(now()) @map("created_at")
+updatedAt    DateTime @updatedAt @map("updated_at")
+​stores        Store[]
+users         User[]
+products      Product[]
+fiscalPeriods FiscalPeriod[]
+accounts      Account[]
+​@@map("tenants")
+}
+​model Store {
+id        String   @id @default(uuid())
+tenantId  String   @map("tenant_id")
+code      String
+name      String
+address   String?
+status    String   @default("ACTIVE")
+createdAt DateTime @default(now()) @map("created_at")
+updatedAt DateTime @updatedAt @map("updated_at")
+​tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+terminals  Terminal[]
+warehouses Warehouse[]
+sales      Sale[]
+​@@unique([tenantId, code])
+@@map("stores")
+}
+​model Terminal {
+id                String    @id @default(uuid())
+tenantId          String    @map("tenant_id")
+storeId           String    @map("store_id")
+code              String
+deviceFingerprint String?   @map("device_fingerprint")
+status            String    @default("ACTIVE")
+lastSeenAt        DateTime? @map("last_seen_at")
+createdAt         DateTime  @default(now()) @map("created_at")
+updatedAt         DateTime  @updatedAt @map("updated_at")
+​store Store  @relation(fields: [storeId], references: [id], onDelete: Restrict)
+sales Sale[]
+​@@unique([storeId, code])
+@@map("terminals")
+}
+​model User {
+id           String   @id @default(uuid())
+tenantId     String   @map("tenant_id")
+username     String
+passwordHash String   @map("password_hash")
+status       String   @default("ACTIVE")
+mfaEnabled   Boolean  @default(false) @map("mfa_enabled")
+createdAt    DateTime @default(now()) @map("created_at")
+updatedAt    DateTime @updatedAt @map("updated_at")
+​tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+​@@unique([tenantId, username])
+@@map("users")
+}
+​model AuditLog {
+id            String   @id @default(uuid())
+tenantId      String   @map("tenant_id")
+actorId       String   @map("actor_id")
+terminalId    String?  @map("terminal_id")
+action        String
+entityType    String   @map("entity_type")
+entityId      String   @map("entity_id")
+beforeJson    Json?    @map("before_json")
+afterJson     Json?    @map("after_json")
+correlationId String   @map("correlation_id")
+createdAt     DateTime @default(now()) @map("created_at")
+​@@index([tenantId, createdAt])
+@@index([tenantId, entityType, entityId])
+@@map("audit_logs")
+}
+​// ==========================================
+// 2. Catalog & Pricing (Integer Money Policy)
+// ==========================================
+​model Unit {
+id        String @id @default(uuid())
+tenantId  String @map("tenant_id")
+code      String
+title     String
+precision Int    @default(0)
+​products Product[]
+​@@unique([tenantId, code])
+@@map("units")
+}
+​model Product {
+id            String   @id @default(uuid())
+tenantId      String   @map("tenant_id")
+sku           String
+name          String
+baseUnitId    String   @map("base_unit_id")
+taxCategoryId String?  @map("tax_category_id")
+trackExpiry   Boolean  @default(false) @map("track_expiry")
+status        String   @default("ACTIVE")
+createdAt     DateTime @default(now()) @map("created_at")
+updatedAt     DateTime @updatedAt @map("updated_at")
+​tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+baseUnit Unit             @relation(fields: [baseUnitId], references: [id], onDelete: Restrict)
+barcodes ProductBarcode[]
+​@@unique([tenantId, sku])
+@@map("products")
+}
+​model ProductBarcode {
+id          String  @id @default(uuid())
+tenantId    String  @map("tenant_id")
+productId   String  @map("product_id")
+barcode     String
+barcodeType String  @default("EAN13") @map("barcode_type")
+isPrimary   Boolean @default(true) @map("is_primary")
+​product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+​@@unique([tenantId, barcode])
+@@map("product_barcodes")
+}
+​// ==========================================
+// 3. Sales, Split Payments & Immutable Returns
+// ==========================================
+​enum SaleStatus {
+POSTED
+PARTIALLY_RETURNED
+FULLY_RETURNED
+VOIDED
+}
+​model Sale {
+id             String     @id @default(uuid())
+tenantId       String     @map("tenant_id")
+storeId        String     @map("store_id")
+terminalId     String     @map("terminal_id")
+receiptNo      String     @map("receipt_no")
+status         SaleStatus @default(POSTED)
+customerId     String?    @map("customer_id")
+soldAt         DateTime   @map("sold_at")
+subtotalMinor  BigInt     @map("subtotal_minor")
+discountMinor  BigInt     @default(0) @map("discount_minor")
+taxMinor       BigInt     @default(0) @map("tax_minor")
+totalMinor     BigInt     @map("total_minor")
+currency       String     @default("IRR")
+syncStatus     String     @default("PENDING") @map("sync_status")
+idempotencyKey String     @map("idempotency_key")
+createdAt      DateTime   @default(now()) @map("created_at")
+​store       Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
+terminal    Terminal            @relation(fields: [terminalId], references: [id], onDelete: Restrict)
+items       SaleItem[]
+allocations PaymentAllocation[]
+returns     SaleReturn[]
+​@@unique([tenantId, terminalId, idempotencyKey])
+@@unique([tenantId, storeId, receiptNo])
+@@index([tenantId, storeId, soldAt])
+@@map("sales")
+}
+​model SaleItem {
+id                String @id @default(uuid())
+saleId            String @map("sale_id")
+productId         String @map("product_id")
+barcodeSnapshot   String @map("barcode_snapshot")
+nameSnapshot      String @map("name_snapshot")
+qtyScaled         BigInt @map("qty_scaled")
+qtyScale          Int    @default(1) @map("qty_scale")
+unitPriceMinor    BigInt @map("unit_price_minor")
+discountMinor     BigInt @default(0) @map("discount_minor")
+taxMinor          BigInt @default(0) @map("tax_minor")
+lineTotalMinor    BigInt @map("line_total_minor")
+costSnapshotMinor BigInt @default(0) @map("cost_snapshot_minor")
+​sale Sale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+​@@map("sale_items")
+}
+​model SaleReturn {
+id             String   @id @default(uuid())
+tenantId       String   @map("tenant_id")
+storeId        String   @map("store_id")
+originalSaleId String   @map("original_sale_id")
+returnNo       String   @map("return_no")
+reason         String
+totalMinor     BigInt   @map("total_minor")
+createdBy      String   @map("created_by")
+createdAt      DateTime @default(now()) @map("created_at")
+​originalSale Sale             @relation(fields: [originalSaleId], references: [id], onDelete: Restrict)
+items        SaleReturnItem[]
+​@@unique([tenantId, returnNo])
+@@map("sale_returns")
+}
+​model SaleReturnItem {
+id                 String @id @default(uuid())
+saleReturnId       String @map("sale_return_id")
+originalSaleItemId String @map("original_sale_item_id")
+qtyScaled          BigInt @map("qty_scaled")
+amountMinor        BigInt @map("amount_minor")
+​saleReturn SaleReturn @relation(fields: [saleReturnId], references: [id], onDelete: Restrict)
+​@@map("sale_return_items")
+}
+​enum PaymentStatus {
+PENDING
+CONFIRMED
+DECLINED
+UNKNOWN
+REVERSED
+}
+​model Payment {
+id             String        @id @default(uuid())
+tenantId       String        @map("tenant_id")
+storeId        String        @map("store_id")
+methodCode     String        @map("method_code") // CASH, POS_CARD, KALABARG, CREDIT
+amountMinor    BigInt        @map("amount_minor")
+currency       String        @default("IRR")
+status         PaymentStatus @default(PENDING)
+providerRef    String?       @map("provider_ref")
+idempotencyKey String        @map("idempotency_key")
+confirmedAt    DateTime?     @map("confirmed_at")
+createdAt      DateTime      @default(now()) @map("created_at")
+​allocations PaymentAllocation[]
+​@@unique([tenantId, idempotencyKey])
+@@map("payments")
+}
+​model PaymentAllocation {
+id             String @id @default(uuid())
+paymentId      String @map("payment_id")
+saleId         String @map("sale_id")
+allocatedMinor BigInt @map("allocated_minor")
+​payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict)
+​@@map("payment_allocations")
+}
+​// ==========================================
+// 4. Inventory Movements (Ledger-Based Stock)
+// ==========================================
+​model Warehouse {
+id       String @id @default(uuid())
+tenantId String @map("tenant_id")
+storeId  String @map("store_id")
+code     String
+name     String
+​store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+​@@unique([storeId, code])
+@@map("warehouses")
+}
+​model InventoryMovement {
+id             String   @id @default(uuid())
+tenantId       String   @map("tenant_id")
+storeId        String   @map("store_id")
+warehouseId    String   @map("warehouse_id")
+productId      String   @map("product_id")
+batchId        String?  @map("batch_id")
+movementType   String   @map("movement_type") // PURCHASE_RECEIPT, SALE_ISSUE, SALE_RETURN, ADJUSTMENT
+qtyDeltaScaled BigInt   @map("qty_delta_scaled")
+qtyScale       Int      @default(1) @map("qty_scale")
+unitCostMinor  BigInt   @default(0) @map("unit_cost_minor")
+sourceType     String   @map("source_type")
+sourceId       String   @map("source_id")
+occurredAt     DateTime @map("occurred_at")
+createdAt      DateTime @default(now()) @map("created_at")
+​@@index([tenantId, warehouseId, productId])
+@@index([tenantId, sourceType, sourceId])
+@@map("inventory_movements")
+}
+​// ==========================================
+// 5. Double-Entry Accounting (Immutable)
+// ==========================================
+​enum PeriodStatus {
+OPEN
+CLOSED
+}
+​model FiscalPeriod {
+id        String       @id @default(uuid())
+tenantId  String       @map("tenant_id")
+name      String
+startsOn  DateTime     @map("starts_on")
+endsOn    DateTime     @map("ends_on")
+status    PeriodStatus @default(OPEN)
+createdAt DateTime     @default(now()) @map("created_at")
+​tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+entries JournalEntry[]
+​@@map("fiscal_periods")
+}
+​enum AccountType {
+ASSET
+LIABILITY
+EQUITY
+REVENUE
+EXPENSE
+}
+​enum NormalBalance {
+DEBIT
+CREDIT
+}
+​model Account {
+id            String        @id @default(uuid())
+tenantId      String        @map("tenant_id")
+code          String
+name          String
+parentId      String?       @map("parent_id")
+accountType   AccountType   @map("account_type")
+normalBalance NormalBalance @map("normal_balance")
+isPostable    Boolean       @default(true) @map("is_postable")
+createdAt     DateTime      @default(now()) @map("created_at")
+​tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+lines  JournalLine[]
+​@@unique([tenantId, code])
+@@map("accounts")
+}
+​enum JournalStatus {
+POSTED
+REVERSED
+}
+​model JournalEntry {
+id              String        @id @default(uuid())
+tenantId        String        @map("tenant_id")
+storeId         String        @map("store_id")
+periodId        String        @map("period_id")
+entryNo         String        @map("entry_no")
+sourceType      String        @map("source_type")
+sourceId        String        @map("source_id")
+ruleVersion     String        @map("rule_version")
+status          JournalStatus @default(POSTED)
+entryDate       DateTime      @map("entry_date")
+description     String
+postedAt        DateTime      @default(now()) @map("posted_at")
+reversedEntryId String?       @map("reversed_entry_id")
+​period FiscalPeriod  @relation(fields: [periodId], references: [id], onDelete: Restrict)
+lines  JournalLine[]
+​@@unique([tenantId, sourceType, sourceId, ruleVersion])
+@@unique([tenantId, periodId, entryNo])
+@@map("journal_entries")
+}
+​model JournalLine {
+id              String  @id @default(uuid())
+entryId         String  @map("entry_id")
+accountId       String  @map("account_id")
+partyId         String? @map("party_id")
+debitMinor      BigInt  @default(0) @map("debit_minor")
+creditMinor     BigInt  @default(0) @map("credit_minor")
+currency        String  @default("IRR")
+lineDescription String? @map("line_description")
+​entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+account Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+​@@map("journal_lines")
+}
+​// ==========================================
+// 6. Offline Sync Outbox
+// ==========================================
+​enum OutboxStatus {
+PENDING
+SENDING
+ACKNOWLEDGED
+RETRY_WAIT
+REJECTED
+}
+​model OutboxEvent {
+id             String       @id @default(uuid())
+tenantId       String       @map("tenant_id")
+terminalId     String       @map("terminal_id")
+aggregateType  String       @map("aggregate_type")
+aggregateId    String       @map("aggregate_id")
+eventType      String       @map("event_type")
+payload        Json
+sequenceNo     BigInt       @map("sequence_no")
+idempotencyKey String       @map("idempotency_key")
+status         OutboxStatus @default(PENDING)
+retryCount     Int          @default(0) @map("retry_count")
+nextRetryAt    DateTime?    @map("next_retry_at")
+createdAt      DateTime     @default(now()) @map("created_at")
+​@@unique([tenantId, terminalId, idempotencyKey])
+@@index([status, nextRetryAt])
+@@map("outbox_events")
+}
