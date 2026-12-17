@@ -1,0 +1,377 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  CASHIER
+  ACCOUNTANT
+}
+
+enum SaleStatus {
+  POSTED
+  PARTIALLY_RETURNED
+  FULLY_RETURNED
+  VOIDED
+}
+
+enum PaymentMethod {
+  CASH
+  POS_CARD
+  CREDIT
+  KALABARG
+}
+
+enum PurchasePaymentMethod {
+  CASH
+  BANK
+  CREDIT
+}
+
+enum TreasuryAccount {
+  CASH
+  BANK
+}
+
+enum JournalStatus {
+  POSTED
+  VOIDED
+}
+
+enum ChequeStatus {
+  PENDING
+  CLEARED
+  BOUNCED
+}
+
+enum MovementType {
+  OPENING
+  PURCHASE
+  SALE
+  SALE_RETURN
+  ADJUSTMENT
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+}
+
+model Tenant {
+  id             String         @id @default(cuid())
+  name           String
+  stores         Store[]
+  users          User[]
+  products       Product[]
+  accounts       Account[]
+  sales          Sale[]
+  journalEntries JournalEntry[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+model Store {
+  id        String              @id @default(cuid())
+  tenantId  String
+  name      String
+  code      String
+  tenant    Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users     User[]
+  products  Product[]
+  sales     Sale[]
+  movements InventoryMovement[]
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String
+  storeId      String?
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         Role     @default(CASHIER)
+  isActive     Boolean  @default(true)
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store        Store?   @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+  @@index([tenantId, storeId])
+}
+
+model Product {
+  id                String              @id @default(cuid())
+  tenantId          String
+  storeId           String
+  barcode           String
+  name              String
+  unit              String              @default("عدد")
+  priceMinor        BigInt
+  costMinor         BigInt              @default(0)
+  stockQty          Decimal             @default(0) @db.Decimal(18, 3)
+  minStock          Decimal             @default(0) @db.Decimal(18, 3)
+  kalabargEligible  Boolean             @default(true)
+  isActive          Boolean             @default(true)
+  tenant            Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store             Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  saleItems         SaleItem[]
+  returnItems       SaleReturnItem[]
+  purchaseItems     PurchaseItem[]
+  movements         InventoryMovement[]
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  @@unique([tenantId, storeId, barcode])
+  @@index([tenantId, storeId, name])
+}
+
+model Sale {
+  id             String       @id @default(cuid())
+  tenantId       String
+  storeId        String
+  receiptNo      String
+  totalMinor     BigInt
+  settledMinor   BigInt       @default(0)
+  status         SaleStatus   @default(POSTED)
+  paymentMethod  PaymentMethod
+  idempotencyKey String
+  kalabargTxnId  String?
+  customerName   String?
+  customerId     String?
+  createdBy      String
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store          Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items          SaleItem[]
+  returns        SaleReturn[]
+  cheques        Cheque[]
+  journalEntry   JournalEntry?
+  createdAt      DateTime     @default(now())
+  @@unique([tenantId, storeId, receiptNo])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, storeId, createdAt])
+}
+
+model SaleItem {
+  id                String           @id @default(cuid())
+  saleId            String
+  productId         String
+  product           Product          @relation(fields: [productId], references: [id])
+  sale              Sale             @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  nameSnapshot      String
+  qty               Decimal          @db.Decimal(18, 3)
+  unitPriceMinor    BigInt
+  lineTotalMinor    BigInt
+  costSnapshotMinor BigInt
+  returnItems       SaleReturnItem[]
+}
+
+model SaleReturn {
+  id             String           @id @default(cuid())
+  tenantId       String
+  storeId        String
+  saleId         String
+  returnNo       String
+  totalMinor     BigInt
+  cogsMinor      BigInt           @default(0)
+  /** Part of the refund that reduced the customer receivable instead of paying cash. */
+  receivableReducedMinor BigInt  @default(0)
+  refundMethod   PaymentMethod
+  idempotencyKey String
+  createdBy      String
+  sale           Sale             @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  items          SaleReturnItem[]
+  createdAt      DateTime         @default(now())
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, storeId, returnNo])
+  @@index([tenantId, storeId, createdAt])
+}
+
+model SaleReturnItem {
+  id             String     @id @default(cuid())
+  returnId       String
+  saleItemId     String
+  productId      String
+  qty            Decimal    @db.Decimal(18, 3)
+  lineTotalMinor BigInt
+  costMinor      BigInt     @default(0)
+  saleReturn     SaleReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  saleItem       SaleItem   @relation(fields: [saleItemId], references: [id])
+  product        Product    @relation(fields: [productId], references: [id])
+  @@index([saleItemId])
+  @@index([productId])
+}
+
+model Purchase {
+  id             String                  @id @default(cuid())
+  tenantId       String
+  storeId        String
+  purchaseNo     String
+  supplierName   String?
+  totalMinor     BigInt
+  paidMinor      BigInt                  @default(0)
+  paymentMethod  PurchasePaymentMethod
+  idempotencyKey String
+  createdBy      String
+  items          PurchaseItem[]
+  createdAt      DateTime                @default(now())
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, storeId, purchaseNo])
+  @@index([tenantId, storeId, createdAt])
+}
+
+model PurchaseItem {
+  id             String   @id @default(cuid())
+  purchaseId     String
+  productId      String
+  nameSnapshot   String
+  qty            Decimal  @db.Decimal(18, 3)
+  unitCostMinor  BigInt
+  lineTotalMinor BigInt
+  purchase       Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  product        Product  @relation(fields: [productId], references: [id])
+  @@index([productId])
+}
+
+model Expense {
+  id             String          @id @default(cuid())
+  tenantId       String
+  storeId        String
+  expenseNo      String
+  title          String
+  amountMinor    BigInt
+  paidFrom       TreasuryAccount
+  idempotencyKey String
+  createdBy      String
+  createdAt      DateTime        @default(now())
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, storeId, expenseNo])
+  @@index([tenantId, storeId, createdAt])
+}
+
+model Counter {
+  id       String @id @default(cuid())
+  tenantId String
+  storeId  String
+  key      String
+  value    Int    @default(0)
+  @@unique([tenantId, storeId, key])
+}
+
+model Customer {
+  id               String   @id @default(cuid())
+  tenantId         String
+  storeId          String
+  name             String
+  phone            String?
+  /// 0 means no credit limit is enforced; any positive value is the maximum outstanding credit.
+  creditLimitMinor BigInt   @default(0)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  sales            Sale[]
+  cheques          Cheque[]
+  @@unique([tenantId, storeId, name])
+  @@index([tenantId, storeId])
+}
+
+model Cheque {
+  id             String       @id @default(cuid())
+  tenantId       String
+  storeId        String
+  customerId     String
+  saleId         String?
+  chequeNo       String
+  bankName       String?
+  amountMinor    BigInt
+  dueDate        DateTime
+  status         ChequeStatus @default(PENDING)
+  idempotencyKey String
+  createdBy      String
+  createdAt      DateTime     @default(now())
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale           Sale?        @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, storeId, status, dueDate])
+  @@index([customerId])
+}
+
+model InventoryMovement {
+  id            String       @id @default(cuid())
+  tenantId      String
+  storeId       String
+  productId     String
+  type          MovementType
+  qtyDelta      Decimal      @db.Decimal(18, 3)
+  unitCostMinor BigInt       @default(0)
+  sourceId      String?
+  createdAt     DateTime     @default(now())
+  product       Product      @relation(fields: [productId], references: [id])
+  store         Store        @relation(fields: [storeId], references: [id])
+  @@index([tenantId, storeId, productId, createdAt])
+}
+
+model Account {
+  id         String        @id @default(cuid())
+  tenantId   String
+  code       String
+  name       String
+  isPostable Boolean       @default(true)
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lines      JournalLine[]
+  @@unique([tenantId, code])
+}
+
+model JournalEntry {
+  id          String        @id @default(cuid())
+  tenantId    String
+  storeId     String
+  saleId      String?       @unique
+  entryNo     String
+  description String
+  sourceType  String?
+  sourceId    String?
+  /** Related business document (sale / purchase) for collections and payments. */
+  subjectId   String?
+  status      JournalStatus @default(POSTED)
+  createdAt   DateTime      @default(now())
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sale        Sale?         @relation(fields: [saleId], references: [id])
+  lines       JournalLine[]
+  @@unique([tenantId, entryNo])
+  @@index([tenantId, sourceType, sourceId])
+  @@index([tenantId, sourceType, subjectId])
+}
+
+model JournalLine {
+  id          String       @id @default(cuid())
+  entryId     String
+  accountId   String
+  debitMinor  BigInt       @default(0)
+  creditMinor BigInt       @default(0)
+  entry       JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account     Account      @relation(fields: [accountId], references: [id])
+  @@index([accountId])
+}
+
+model OutboxEvent {
+  id             String       @id @default(cuid())
+  tenantId       String
+  eventType      String
+  aggregateId    String
+  idempotencyKey String       @unique
+  payload        Json
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  availableAt    DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  @@index([status, availableAt])
+}

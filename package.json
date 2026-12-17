@@ -1,23 +1,19 @@
 {
-"name": "daviya-market",
-"version": "1.0.0-alpha.1",
-"private": true,
-"description": "DAVIYA MARKET — سامانه جامع فروشگاهی و حسابداری دوطرفه",
-"scripts": {
-"dev": "pnpm -r --parallel dev",
-"build": "pnpm -r build",
-"lint": "pnpm -r lint",
-"typecheck": "pnpm -r typecheck",
-"test": "pnpm -r test",
-"db:generate": "prisma generate --schema=database/prisma/schema.prisma",
-"db:migrate": "prisma migrate dev --schema=database/prisma/schema.prisma"
-},
-"engines": {
-"node": ">=22.0.0",
-"pnpm": ">=10.0.0"
-},
-"devDependencies": {
-"prisma": "^6.0.0",
-"typescript": "^5.7.0"
-}
+  "name": "daviya-market",
+  "version": "2.0.0",
+  "private": true,
+  "description": "DAVIYA MARKET - multi-tenant retail POS, inventory and double-entry accounting",
+  "packageManager": "pnpm@10.12.1",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @daviya/api --filter @daviya/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @daviya/api db:generate",
+    "db:migrate": "pnpm --filter @daviya/api db:migrate",
+    "db:seed": "pnpm --filter @daviya/api db:seed"
+  },
+  "devDependencies": { "typescript": "^5.8.3", "prettier": "^3.5.3" }
 }

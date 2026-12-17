@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: daviya_market
+      POSTGRES_USER: daviya
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-daviya_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U daviya -d daviya_market"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "5432:5432"
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Asia/Tehran
+      DATABASE_URL: postgresql://daviya:${POSTGRES_PASSWORD:-daviya_dev_password}@db:5432/daviya_market?schema=public
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+volumes:
+  postgres_data:

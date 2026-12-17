@@ -1,0 +1,11 @@
+راهنمای آپلود DAVIYA MARKET v2
+
+۱) فایل ZIP را Extract کن.
+۲) محتویات داخل پوشه daviya-market-v2 را در ریشه مخزن DSalimifar/DAVIYA-MARKET آپلود کن؛ خود پوشه را به‌عنوان زیرپوشه داخل مخزن قرار نده.
+۳) فایل‌های هم‌نام را Replace کن.
+۴) فایل‌های قدیمی نسخه 0.1 در ریشه مخزن را حذف کن: index.html، app.js، db.js، styles.css، sw.js، manifest.webmanifest و manifest.webmanifest.txt. نسخه جدید وب داخل apps/web است.
+۵) در GitHub → Settings → Secrets and variables → Actions → Variables، متغیر VITE_API_URL را با آدرس واقعی API خودت بساز؛ نمونه: https://api.your-domain.ir/api. مقدار نمونه در workflow عمداً آدرس واقعی فرض نشده است.
+۶) در GitHub → Settings → Pages، منبع انتشار را روی GitHub Actions قرار بده.
+۷) برای اجرای API و PostgreSQL، دستورها و متغیرهای لازم در README.md آمده‌اند. GitHub Pages فقط Frontend را میزبانی می‌کند.
+
+نکته: تا وقتی API و PostgreSQL را روی سرور اجرا نکرده‌ای و VITE_API_URL را تنظیم نکرده‌ای، رابط منتشرشده نمی‌تواند وارد API واقعی شود.
