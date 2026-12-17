@@ -1,4 +1,19 @@
-const API = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+/**
+ * API base URL.
+ * If VITE_API_URL is empty, the API is assumed to run on the same computer that served this page, port 3000.
+ * That makes local/LAN use work from a phone or tablet: open http://<shop-computer-ip>:5173 and the app
+ * automatically calls http://<shop-computer-ip>:3000/api — no per-device configuration needed.
+ */
+function resolveApiBase(): string {
+  const configured = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    return `${window.location.protocol}//${window.location.hostname}:3000/api`;
+  }
+  return 'http://localhost:3000/api';
+}
+
+const API = resolveApiBase();
 
 export class ApiError extends Error {
   constructor(
